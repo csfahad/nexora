@@ -35,6 +35,10 @@ export type CatalogModel = Readonly<{
     completionPricePerMTokens: string;
     referenceAnswerCostUsd: number;
     referenceAnswerCostLabel: string;
+    description: string;
+    acceptsImages: boolean;
+    acceptsFiles: boolean;
+    reasons: boolean;
 }>;
 
 const catalogRowSchema = z.object({
@@ -49,6 +53,8 @@ const catalogRowSchema = z.object({
         })
         .nullish(),
     pricing: z.object({ prompt: z.string(), completion: z.string() }),
+    description: z.string().nullish(),
+    supported_parameters: z.array(z.string()).nullish(),
 });
 
 type CatalogRow = z.infer<typeof catalogRowSchema>;
@@ -138,6 +144,24 @@ const formatInputs = (modalities: readonly string[] | null | undefined): string 
     return named.length > 0 ? named.join(", ") : "Text";
 };
 
+const DESCRIPTION_MAX_LENGTH = 140;
+
+/** One sentence is enough to tell two models apart in a picker row. */
+const summarize = (raw: string | null | undefined): string => {
+    const text = (raw ?? "").replace(/\s+/g, " ").trim();
+    const sentence = /^(.+?[.!?])(\s|$)/.exec(text)?.[1] ?? text;
+
+    return sentence.length <= DESCRIPTION_MAX_LENGTH
+        ? sentence
+        : `${sentence.slice(0, DESCRIPTION_MAX_LENGTH - 1).trimEnd()}…`;
+};
+
+const hasModality = (
+    modalities: readonly string[] | null | undefined,
+    wanted: string,
+): boolean =>
+    (modalities ?? []).some((modality) => modality.trim().toLowerCase() === wanted);
+
 const toCatalogModel = (row: CatalogRow): CatalogModel | null => {
     if (isBatchVariant(row.id)) return null;
     if (!isComparable(row.architecture)) return null;
@@ -169,6 +193,10 @@ const toCatalogModel = (row: CatalogRow): CatalogModel | null => {
         completionPricePerMTokens: usd(completionPrice * 1_000_000),
         referenceAnswerCostUsd,
         referenceAnswerCostLabel: usd(referenceAnswerCostUsd),
+        description: summarize(row.description),
+        acceptsImages: hasModality(row.architecture?.input_modalities, "image"),
+        acceptsFiles: hasModality(row.architecture?.input_modalities, "file"),
+        reasons: (row.supported_parameters ?? []).includes("reasoning"),
     };
 };
 
