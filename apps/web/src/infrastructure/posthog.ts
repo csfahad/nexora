@@ -51,6 +51,9 @@ export const capturePromptSent = (
         modelIds: readonly string[];
         available: number;
         followUp: boolean;
+        webSearch: boolean;
+        reasoningEffort: string | null;
+        attachments: number;
     }>,
 ): Promise<void> =>
     send({
@@ -63,6 +66,9 @@ export const capturePromptSent = (
             models_requested: input.modelIds.length,
             models_available: input.available,
             follow_up: input.followUp,
+            web_search: input.webSearch,
+            reasoning_effort: input.reasoningEffort,
+            attachments: input.attachments,
         },
     });
 
