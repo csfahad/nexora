@@ -25,6 +25,7 @@ model User {
 
   subscription Subscription?
   usagePeriods UsagePeriod[]
+  attachments  Attachment[]
 
   @@map("user")
 }
@@ -129,6 +130,14 @@ enum UsageScope {
   @@map("usage_scope")
 }
 
+enum ReasoningEffort {
+  LOW
+  MEDIUM
+  HIGH
+
+  @@map("reasoning_effort")
+}
+
 model Subscription {
   id                 String             @id @default(cuid())
   userId             String             @unique
@@ -158,6 +167,7 @@ model UsagePeriod {
   standard    Int             @default(0)
   advanced    Int             @default(0)
   frontier    Int             @default(0)
+  webSearches Int             @default(0)
   spentUsd    Decimal         @default(0) @db.Decimal(12, 6)
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
@@ -186,13 +196,16 @@ model Thread {
 }
 
 model Turn {
-  id        String          @id @default(cuid())
-  threadId  String
-  prompt    String
-  createdAt DateTime        @default(now())
-  thread    Thread          @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  responses ModelResponse[]
-  vote      Vote?
+  id              String           @id @default(cuid())
+  threadId        String
+  prompt          String
+  webSearch       Boolean          @default(false)
+  reasoningEffort ReasoningEffort?
+  createdAt       DateTime         @default(now())
+  thread          Thread           @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  responses       ModelResponse[]
+  attachments     Attachment[]
+  vote            Vote?
 
   @@index([threadId, createdAt])
   @@map("turn")
@@ -214,6 +227,7 @@ model ModelResponse {
   tokensPerSecond  Decimal?       @db.Decimal(10, 2)
   costUsd          Decimal        @default(0) @db.Decimal(10, 6)
   costEstimated    Boolean        @default(false)
+  chargedUnits     Int            @default(1)
   tier             ModelTier      @default(FREE)
   usagePeriodId    String?
   usagePeriod      UsagePeriod?   @relation(fields: [usagePeriodId], references: [id], onDelete: SetNull)
@@ -226,6 +240,23 @@ model ModelResponse {
   @@index([usagePeriodId])
   @@index([modelId, status])
   @@map("model_response")
+}
+
+model Attachment {
+  id         String   @id @default(cuid())
+  userId     String
+  turnId     String?
+  name       String
+  mediaType  String
+  sizeBytes  Int
+  storageKey String   @unique
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  turn       Turn?    @relation(fields: [turnId], references: [id], onDelete: Cascade)
+
+  @@index([turnId])
+  @@index([userId, createdAt])
+  @@map("attachment")
 }
 
 model WebhookEvent {
