@@ -69,6 +69,36 @@ export const PAID_PLANS: readonly PlanSpec[] = [
 
 export const FREE_ANSWERS_PER_DAY = 60;
 
+export const FREE_WEB_SEARCHES_PER_DAY = 3;
+
+export const WEB_SEARCH_FEE_USD = 0.007;
+
+export const MAX_UNITS_PER_ANSWER = 8;
+
+const UNIT_EPSILON = 1e-9;
+
+export const unitsFor = (tier: ModelTier, costUsd: number): number => {
+    if (!isPaidTier(tier) || !Number.isFinite(costUsd) || costUsd <= 0) return 1;
+
+    return Math.max(1, Math.ceil(costUsd / TIER_CEILING_USD[tier] - UNIT_EPSILON));
+};
+
+const MIN_OUTPUT_TOKENS = 4_096;
+const MAX_OUTPUT_TOKENS = 32_000;
+
+export const maxOutputTokensFor = (
+    tier: ModelTier,
+    completionPriceUsd: number,
+): number => {
+    if (!isPaidTier(tier) || completionPriceUsd <= 0) return MAX_OUTPUT_TOKENS;
+
+    const budget = (MAX_UNITS_PER_ANSWER * TIER_CEILING_USD[tier]) / completionPriceUsd;
+
+    return Math.round(Math.min(MAX_OUTPUT_TOKENS, Math.max(MIN_OUTPUT_TOKENS, budget)));
+};
+
+export const isPaidPlan = (plan: Plan): boolean => plan !== Plan.FREE;
+
 export type PaidPlan = Exclude<Plan, "FREE">;
 
 export const DODO_PRODUCT_VARIABLES = {
