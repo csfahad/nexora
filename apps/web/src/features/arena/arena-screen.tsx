@@ -17,6 +17,8 @@ import { ModelPicker } from "./model-picker";
 import { PromptComposer } from "./prompt-composer";
 import { useModelSelection } from "./use-model-selection";
 import { ArenaGreeting } from "./arena-greeting";
+import { accessFrom } from "./composer-tools";
+import type { ComposerSubmission } from "@/infrastructure/turn-options";
 
 const STARTERS = [
     {
@@ -46,6 +48,7 @@ export const ArenaScreen = ({
     readonly onSubmit: (
         prompt: string,
         modelIds: readonly string[],
+        options: ComposerSubmission,
     ) => Promise<boolean> | boolean;
     readonly notice?: string | null;
     readonly initialSelectedIds?: readonly string[];
@@ -53,14 +56,16 @@ export const ArenaScreen = ({
     const session = useSessionState();
     const allowance = useAllowance();
     const navigate = useNavigate();
-    const [selectedIds, setSelectedIds] = useModelSelection(
-        models,
-        allowance,
+    const preferenceScope =
         session.status === "signed-in"
             ? `user:${session.user.id}`
             : session.status === "signed-out"
               ? "guest"
-              : null,
+              : null;
+    const [selectedIds, setSelectedIds] = useModelSelection(
+        models,
+        allowance,
+        preferenceScope,
         initialSelectedIds,
     );
     const [sending, setSending] = useState(false);
@@ -70,14 +75,17 @@ export const ArenaScreen = ({
         const model = models.find((candidate) => candidate.id === id);
         return model ? [model] : [];
     });
-    const submit = async (prompt: string): Promise<boolean> => {
+    const submit = async (
+        prompt: string,
+        options: ComposerSubmission,
+    ): Promise<boolean> => {
         if (session.status !== "signed-in") {
             void navigate({ to: "/sign-in", search: { next: "/app" } });
             return false;
         }
         setSending(true);
         try {
-            return await onSubmit(prompt, selectedIds);
+            return await onSubmit(prompt, selectedIds, options);
         } finally {
             setSending(false);
         }
@@ -101,11 +109,20 @@ export const ArenaScreen = ({
                         suggestion={suggestion}
                         showSendLabel
                         animateBorder
+                        access={accessFrom(allowance)}
+                        reach={{
+                            reasoning: selected.filter((model) => model.reasons).length,
+                            total: selected.length,
+                        }}
+                        imageBlind={selected
+                            .filter((model) => !model.acceptsImages)
+                            .map((model) => model.name)}
                         controls={
                             <ModelPicker
                                 models={models}
                                 selectedIds={selectedIds}
                                 onChange={setSelectedIds}
+                                preferenceScope={preferenceScope}
                             />
                         }
                     />
