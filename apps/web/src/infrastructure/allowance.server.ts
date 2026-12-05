@@ -3,7 +3,11 @@ import type { Prisma } from "@/generated/prisma/client";
 import { database } from "@/infrastructure/database";
 import { allowanceWindow, dailyWindow } from "@/infrastructure/billing-window";
 import type { Window } from "@/infrastructure/billing-window";
-import { FREE_ANSWERS_PER_DAY, isPaidTier } from "@/infrastructure/plans";
+import {
+    FREE_ANSWERS_PER_DAY,
+    FREE_WEB_SEARCHES_PER_DAY,
+    isPaidTier,
+} from "@/infrastructure/plans";
 import type { Allowance } from "@/infrastructure/plans";
 import { RESPONSE_FAILURE } from "@/infrastructure/response-failure";
 
@@ -123,6 +127,37 @@ export const reserveOne = async (
     return row.id;
 };
 
+export const reserveWebSearch = async (
+    tx: Tx,
+    input: Readonly<{ userId: string; now: Date }>,
+): Promise<boolean> => {
+    const day = dailyWindow(input.now);
+
+    await tx.usagePeriod.createMany({
+        data: [
+            {
+                userId: input.userId,
+                scope: UsageScope.DAILY,
+                periodStart: day.start,
+                periodEnd: day.end,
+            },
+        ],
+        skipDuplicates: true,
+    });
+
+    const { count } = await tx.usagePeriod.updateMany({
+        where: {
+            userId: input.userId,
+            scope: UsageScope.DAILY,
+            periodStart: day.start,
+            webSearches: { lte: FREE_WEB_SEARCHES_PER_DAY - 1 },
+        },
+        data: { webSearches: { increment: 1 } },
+    });
+
+    return count === 1;
+};
+
 export const settleCharge = async (
     tx: Tx,
     input: Readonly<{
@@ -130,6 +165,7 @@ export const settleCharge = async (
         charge: Charge;
         refund: boolean;
         costUsd: number;
+        units?: number;
     }>,
 ): Promise<void> => {
     const where = input.charge.usagePeriodId
@@ -147,6 +183,15 @@ export const settleCharge = async (
         await tx.usagePeriod.updateMany({
             where,
             data: { spentUsd: { increment: input.costUsd } },
+        });
+    }
+
+    const extraUnits = Math.max(0, (input.units ?? 1) - 1);
+
+    if (!input.refund && extraUnits > 0) {
+        await tx.usagePeriod.updateMany({
+            where,
+            data: { [input.charge.column]: { increment: extraUnits } },
         });
     }
 

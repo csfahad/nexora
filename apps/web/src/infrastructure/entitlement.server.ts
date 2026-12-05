@@ -5,6 +5,7 @@ import { allowanceWindow, dailyWindow } from "@/infrastructure/billing-window";
 import type { Window } from "@/infrastructure/billing-window";
 import {
     FREE_ANSWERS_PER_DAY,
+    FREE_WEB_SEARCHES_PER_DAY,
     PLANS,
     allowanceFor,
     isPaidTier,
@@ -21,6 +22,7 @@ export type Entitlement = Readonly<{
     remaining: Allowance;
     freeAnswersUsed: number;
     freeAnswersRemaining: number;
+    webSearchesRemaining: number | null;
     window: Window | null;
     renewsAt: Date | null;
     cancelAtPeriodEnd: boolean;
@@ -64,7 +66,10 @@ const remainingOf = (allowance: Allowance, used: Allowance): Allowance => ({
     FRONTIER: Math.max(0, allowance.FRONTIER - used.FRONTIER),
 });
 
-const FREE_ENTITLEMENT: Omit<Entitlement, "freeAnswersUsed" | "freeAnswersRemaining"> = {
+const FREE_ENTITLEMENT: Omit<
+    Entitlement,
+    "freeAnswersUsed" | "freeAnswersRemaining" | "webSearchesRemaining"
+> = {
     plan: Plan.FREE,
     interval: null,
     allowance: ZERO,
@@ -118,7 +123,7 @@ export const readEntitlement = async (
                     periodStart: day.start,
                 },
             },
-            select: { freeAnswers: true },
+            select: { freeAnswers: true, webSearches: true },
         }),
         window === null
             ? Promise.resolve(null)
@@ -156,6 +161,10 @@ export const readEntitlement = async (
         cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false,
         freeAnswersUsed,
         freeAnswersRemaining: Math.max(0, FREE_ANSWERS_PER_DAY - freeAnswersUsed),
+        webSearchesRemaining:
+            plan === Plan.FREE
+                ? Math.max(0, FREE_WEB_SEARCHES_PER_DAY - (daily?.webSearches ?? 0))
+                : null,
     };
 };
 

@@ -3,7 +3,12 @@ import { useSyncExternalStore } from "react";
 import { createServerFn } from "@tanstack/react-start";
 import { Plan } from "@/generated/prisma/enums";
 import type { ModelTier } from "@/generated/prisma/enums";
-import { FREE_ANSWERS_PER_DAY, PLANS, isPaidTier } from "@/infrastructure/plans";
+import {
+    FREE_ANSWERS_PER_DAY,
+    FREE_WEB_SEARCHES_PER_DAY,
+    PLANS,
+    isPaidTier,
+} from "@/infrastructure/plans";
 import type { Allowance, PaidTier } from "@/infrastructure/plans";
 
 export type AllowanceView = Readonly<{
@@ -13,6 +18,7 @@ export type AllowanceView = Readonly<{
     remaining: Allowance;
     freeAnswersPerDay: number;
     freeAnswersRemaining: number;
+    webSearchesRemaining: number | null;
     metered: boolean;
 }>;
 
@@ -25,6 +31,7 @@ export const UNMETERED: AllowanceView = {
     remaining: NO_ALLOWANCE,
     freeAnswersPerDay: FREE_ANSWERS_PER_DAY,
     freeAnswersRemaining: FREE_ANSWERS_PER_DAY,
+    webSearchesRemaining: FREE_WEB_SEARCHES_PER_DAY,
     metered: false,
 };
 
@@ -83,6 +90,7 @@ export const getAllowance = createServerFn({ method: "GET" }).handler(
             remaining: entitlement.remaining,
             freeAnswersPerDay: FREE_ANSWERS_PER_DAY,
             freeAnswersRemaining: entitlement.freeAnswersRemaining,
+            webSearchesRemaining: entitlement.webSearchesRemaining,
             metered: true,
         };
     },
