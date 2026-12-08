@@ -1,5 +1,6 @@
 import type { ModelMessage } from "ai";
 import { latestAttempts } from "@/infrastructure/response-order";
+import type { AttachmentPart } from "@/infrastructure/attachments.server";
 
 export type HistoryResponse = Readonly<{
     modelId: string;
@@ -10,6 +11,7 @@ export type HistoryResponse = Readonly<{
 export type HistoryTurn = Readonly<{
     prompt: string;
     responses: readonly HistoryResponse[];
+    files?: readonly AttachmentPart[];
 }>;
 
 export const conversationFor = (
@@ -17,7 +19,14 @@ export const conversationFor = (
     turnsInOrder: readonly HistoryTurn[],
 ): readonly ModelMessage[] =>
     turnsInOrder.flatMap((turn): readonly ModelMessage[] => {
-        const asked: ModelMessage = { role: "user", content: turn.prompt };
+        const files = turn.files ?? [];
+        const asked: ModelMessage =
+            files.length === 0
+                ? { role: "user", content: turn.prompt }
+                : {
+                      role: "user",
+                      content: [{ type: "text", text: turn.prompt }, ...files],
+                  };
 
         const answer = latestAttempts(turn.responses).find(
             (response) => response.modelId === modelId,
