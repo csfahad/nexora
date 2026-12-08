@@ -20,6 +20,9 @@ import type { ThreadView } from "@/features/chat/get-thread";
 import { useChatState } from "@/features/chat/optimistic-turns";
 import { useShellState } from "@/features/shell/optimistic-history";
 import { RoutePending } from "@/features/shell/route-pending";
+import { accessFrom } from "@/features/arena/composer-tools";
+import { useAllowance } from "@/infrastructure/entitlement";
+import type { ComposerSubmission } from "@/infrastructure/turn-options";
 
 export const Route = createFileRoute("/thread/$threadId")({
     loader: async ({ params, context }) => {
@@ -82,6 +85,7 @@ function LoadedThread({ thread: savedThread }: { readonly thread: ThreadView }) 
     }, [chat, savedThread, pending, saved, changes]);
     const [sending, setSending] = useState(false);
     const [sharing, setSharing] = useState(false);
+    const allowance = useAllowance();
 
     const trailing = useMemo(
         () => (
@@ -108,14 +112,26 @@ function LoadedThread({ thread: savedThread }: { readonly thread: ThreadView }) 
 
     const locked = thread.turns[0]?.responses ?? [];
 
-    const submit = async (prompt: string): Promise<boolean> => {
+    const submit = async (
+        prompt: string,
+        options: ComposerSubmission,
+    ): Promise<boolean> => {
         setSending(true);
 
         try {
             return (
                 (await send(
-                    { prompt, modelIds: [...thread.modelIds], threadId },
+                    {
+                        prompt,
+                        modelIds: [...thread.modelIds],
+                        threadId,
+                        webSearch: options.webSearch,
+                        reasoningEffort: options.reasoningEffort,
+                        attachmentIds: [...options.attachmentIds],
+                    },
                     thread,
+                    undefined,
+                    options.files,
                 )) !== null
             );
         } finally {
@@ -142,6 +158,30 @@ function LoadedThread({ thread: savedThread }: { readonly thread: ThreadView }) 
                             onSubmit={submit}
                             busy={sending || pending !== null || streaming}
                             draftKey={threadId}
+                            access={accessFrom(allowance)}
+                            imageBlind={
+                                thread.capabilities === undefined
+                                    ? []
+                                    : locked
+                                          .filter(
+                                              (row) =>
+                                                  thread.capabilities?.[row.modelId]
+                                                      ?.acceptsImages !== true,
+                                          )
+                                          .map((row) => row.modelName)
+                            }
+                            reach={
+                                thread.capabilities === undefined
+                                    ? null
+                                    : {
+                                          reasoning: thread.modelIds.filter(
+                                              (id) =>
+                                                  thread.capabilities?.[id]?.reasons ===
+                                                  true,
+                                          ).length,
+                                          total: thread.modelIds.length,
+                                      }
+                            }
                             onStop={streaming ? stop : undefined}
                             controls={
                                 <div className="flex min-w-0 flex-1 items-center gap-2">
