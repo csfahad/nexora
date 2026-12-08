@@ -1,9 +1,35 @@
 import { reportServerError } from "@/infrastructure/posthog";
 import { database } from "@/infrastructure/database";
 import { readSessionState } from "@/infrastructure/session.server";
+import { arenaCatalog } from "@/infrastructure/model-catalog";
 import { THREAD_TURNS_SELECT, toThreadTurns } from "./thread-turns.server";
 import { THREAD_READ_FAILED } from "./get-thread";
-import type { GetThreadInput, GetThreadResult } from "./get-thread";
+import type { GetThreadInput, GetThreadResult, ModelCapabilities } from "./get-thread";
+
+const capabilitiesFor = async (
+    modelIds: readonly string[],
+): Promise<Readonly<Record<string, ModelCapabilities>>> => {
+    const catalog = await arenaCatalog().catch(() => null);
+    if (catalog === null) return {};
+
+    return Object.fromEntries(
+        modelIds.flatMap((id) => {
+            const model = catalog.find((entry) => entry.id === id);
+            return model === undefined
+                ? []
+                : [
+                      [
+                          id,
+                          {
+                              reasons: model.reasons,
+                              acceptsImages: model.acceptsImages,
+                              acceptsFiles: model.acceptsFiles,
+                          },
+                      ],
+                  ];
+        }),
+    );
+};
 
 export const runGetThread = async (
     headers: Headers,
@@ -29,14 +55,16 @@ export const runGetThread = async (
         if (thread === null) return { status: "not-found" };
 
         const turns = toThreadTurns(thread.turns);
+        const modelIds = (turns[0]?.responses ?? []).map((row) => row.modelId);
 
         return {
             status: "found",
             thread: {
                 id: thread.id,
                 title: thread.title,
-                modelIds: (turns[0]?.responses ?? []).map((row) => row.modelId),
+                modelIds,
                 turns,
+                capabilities: await capabilitiesFor(modelIds),
             },
         };
     } catch (error) {
