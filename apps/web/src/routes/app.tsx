@@ -5,6 +5,7 @@ import { useStartTurn } from "@/features/chat/use-start-turn";
 import { useChatState } from "@/features/chat/optimistic-turns";
 import { ThreadScreen } from "@/features/chat/thread-screen";
 import { threadTitleFrom } from "@/features/chat/thread-title";
+import type { ComposerSubmission } from "@/infrastructure/turn-options";
 import {
     CATALOG_STALE_TIME_MS,
     CATALOG_UNAVAILABLE,
@@ -29,18 +30,36 @@ function ArenaRoute() {
     const submit = async (
         prompt: string,
         modelIds: readonly string[],
+        options: ComposerSubmission,
     ): Promise<boolean> => {
         const origin = router.state.location.state.__TSR_key;
         const selected = models.filter((model) => modelIds.includes(model.id));
         const threadId = await send(
-            { prompt, modelIds: [...modelIds] },
+            {
+                prompt,
+                modelIds: [...modelIds],
+                webSearch: options.webSearch,
+                reasoningEffort: options.reasoningEffort,
+                attachmentIds: [...options.attachmentIds],
+            },
             {
                 id: "pending:new",
                 title: threadTitleFrom(prompt),
                 modelIds,
                 turns: [],
+                capabilities: Object.fromEntries(
+                    selected.map((model) => [
+                        model.id,
+                        {
+                            reasons: model.reasons,
+                            acceptsImages: model.acceptsImages,
+                            acceptsFiles: model.acceptsFiles,
+                        },
+                    ]),
+                ),
             },
             selected.map((model) => ({ modelId: model.id, modelName: model.name })),
+            options.files,
         );
 
         if (threadId === null) return false;

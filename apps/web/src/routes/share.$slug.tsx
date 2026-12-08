@@ -30,6 +30,7 @@ export const Route = createFileRoute("/share/$slug")({
 
 function SharedThreadRoute() {
     const result = Route.useLoaderData();
+    const { slug } = Route.useParams();
 
     if (result.status === "error") {
         return <LoaderErrorNotice message={result.message} />;
@@ -60,7 +61,7 @@ function SharedThreadRoute() {
 
     return (
         <VoteSlotProvider control={WinnerMark}>
-            <SharedThreadScreen thread={result.thread} />
+            <SharedThreadScreen thread={result.thread} slug={slug} />
         </VoteSlotProvider>
     );
 }
