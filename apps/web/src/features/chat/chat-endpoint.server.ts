@@ -9,6 +9,8 @@ import { chatRequestSchema } from "./chat-stream-protocol";
 import { RESPONSE_FAILURE, failureSentence } from "@/infrastructure/response-failure";
 import { chargeForReservation, settleCharge } from "@/infrastructure/allowance.server";
 import type { Charge } from "@/infrastructure/allowance.server";
+import { maxOutputTokensFor } from "@/infrastructure/plans";
+import { attachmentParts } from "@/infrastructure/attachments.server";
 import { failureStream, streamModelResponse } from "./stream-model-response.server";
 import { conversationFor } from "./thread-conversation";
 
@@ -115,6 +117,12 @@ export const respondToChatRequest = async (request: Request): Promise<Response> 
             select: {
                 id: true,
                 prompt: true,
+                webSearch: true,
+                reasoningEffort: true,
+                attachments: {
+                    orderBy: { createdAt: "asc" },
+                    select: { name: true, mediaType: true, storageKey: true },
+                },
                 responses: {
                     select: { modelId: true, status: true, content: true },
                     orderBy: { createdAt: "asc" },
@@ -126,9 +134,25 @@ export const respondToChatRequest = async (request: Request): Promise<Response> 
 
         if (position < 0) return problem(ANSWER_NOT_FOUND, 404);
 
-        const messages = conversationFor(row.modelId, turns.slice(0, position + 1));
+        const history = await Promise.all(
+            turns.slice(0, position + 1).map(async (turn) => ({
+                ...turn,
+                files:
+                    turn.attachments.length === 0
+                        ? []
+                        : await attachmentParts(turn.attachments),
+            })),
+        );
+        const messages = conversationFor(row.modelId, history);
+        const hasPdf = turns
+            .slice(0, position + 1)
+            .some((turn) =>
+                turn.attachments.some((file) => file.mediaType === "application/pdf"),
+            );
 
         if (messages.length === 0) return problem(LOOKUP_FAILED, 500);
+
+        const current = turns[position];
 
         return streamModelResponse({
             responseId: row.id,
@@ -143,6 +167,11 @@ export const respondToChatRequest = async (request: Request): Promise<Response> 
                 completion: listed.completionPriceUsd,
             },
             charge,
+            tier: row.tier,
+            webSearch: current.webSearch,
+            reasoningEffort: listed.reasons ? current.reasoningEffort : null,
+            maxOutputTokens: maxOutputTokensFor(row.tier, listed.completionPriceUsd),
+            parsePdfAsText: hasPdf && !listed.acceptsFiles,
         });
     } catch (error) {
         reportServerError("[api/chat] could not read the row to stream:", error);

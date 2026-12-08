@@ -28,6 +28,7 @@ const streamEventSchema = z.discriminatedUnion("type", [
             tokensPerSecond: z.number().nullable(),
             costUsd: z.number(),
             costEstimated: z.boolean(),
+            chargedUnits: z.number().int().min(1).catch(1),
         }),
     }),
     z.object({ type: z.literal("error"), message: z.string() }),
