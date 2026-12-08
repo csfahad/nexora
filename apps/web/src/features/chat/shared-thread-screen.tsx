@@ -5,7 +5,13 @@ import { buttonClasses } from "@/components/ui/button";
 import { TurnBlock } from "./turn-block";
 import type { SharedThreadView } from "./get-shared-thread";
 
-export const SharedThreadScreen = ({ thread }: { readonly thread: SharedThreadView }) => (
+export const SharedThreadScreen = ({
+    thread,
+    slug,
+}: {
+    readonly thread: SharedThreadView;
+    readonly slug: string;
+}) => (
     <div className="screen">
         <a href="#shared-main" className="skip-link">
             Skip to content
@@ -21,7 +27,7 @@ export const SharedThreadScreen = ({ thread }: { readonly thread: SharedThreadVi
             <div className="thread-content">
                 <div className="flex flex-col gap-8">
                     {thread.turns.map((turn) => (
-                        <TurnBlock key={turn.id} turn={turn} sealed />
+                        <TurnBlock key={turn.id} turn={turn} sealed shareSlug={slug} />
                     ))}
                 </div>
 
