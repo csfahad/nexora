@@ -1,16 +1,20 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { MAX_ARENA_MODELS } from "@/infrastructure/model-catalog";
+import { turnOptionsSchema } from "@/infrastructure/turn-options";
 
 export const PROMPT_MAX_LENGTH = 20_000;
 
-export const startTurnInputSchema = z.object({
-    prompt: z.string().trim().min(1).max(PROMPT_MAX_LENGTH),
-    modelIds: z.array(z.string().min(1).max(200)).min(1).max(MAX_ARENA_MODELS),
-    threadId: z.string().min(1).max(64).optional(),
-});
+export const startTurnInputSchema = z
+    .object({
+        prompt: z.string().trim().min(1).max(PROMPT_MAX_LENGTH),
+        modelIds: z.array(z.string().min(1).max(200)).min(1).max(MAX_ARENA_MODELS),
+        threadId: z.string().min(1).max(64).optional(),
+    })
+    .extend(turnOptionsSchema.shape);
 
-export type StartTurnInput = Readonly<z.infer<typeof startTurnInputSchema>>;
+export type StartTurnInput = Readonly<z.input<typeof startTurnInputSchema>>;
+export type StartTurnData = Readonly<z.output<typeof startTurnInputSchema>>;
 
 export type StartedResponse = Readonly<{
     id: string;
@@ -36,6 +40,10 @@ export const TURN_MODELS_GONE =
 export const TURN_ALLOWANCE_SPENT =
     "You've used your answers for every tier in this turn. Pick a model from a tier you have left, or see your plan.";
 export const THREAD_NOT_FOUND = "We couldn't find that thread.";
+export const ATTACHMENTS_GONE =
+    "One of your files didn't finish uploading. Remove it and attach it again.";
+export const imagesUnreadable = (names: readonly string[]): string =>
+    `${names.join(" and ")} can't read images. Remove the image or pick models that can.`;
 
 export const startTurn = createServerFn({ method: "POST" })
     .validator(startTurnInputSchema)
