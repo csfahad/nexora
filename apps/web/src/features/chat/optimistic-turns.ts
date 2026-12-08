@@ -29,6 +29,8 @@ export const mergeTurns = (
     ],
 });
 
+export type TurnTools = Pick<ThreadTurn, "webSearch" | "reasoningEffort" | "attachments">;
+
 export const createChatState = () => {
     const store = createStore(initialSnapshot());
     const seeds = new Map<string, ThreadView>();
@@ -49,10 +51,12 @@ export const createChatState = () => {
             thread: ThreadView,
             prompt: string,
             models: readonly Readonly<{ modelId: string; modelName: string }>[],
+            tools: TurnTools = {},
         ) => {
             if (store.getSnapshot().pending !== null) return null;
             const ticket = `pending:${crypto.randomUUID()}`;
             const turn: ThreadTurn = {
+                ...tools,
                 id: ticket,
                 prompt,
                 vote: null,
