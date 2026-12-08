@@ -2,6 +2,214 @@
 
 <!-- Current UI direction supersedes historical styling decisions below. -->
 
+## Answer metrics explain themselves; readable R2 object names — 2026-11-29
+
+**R2 layout.** The user reported that uploads sit directly under `uploads/`. A
+bucket listing showed every object was already stored per user as
+`uploads/<userId>/<fileId>`. The files had no extension, so the 32-character user
+folder and its contents were hard to tell apart in the dashboard. New objects are
+now named `uploads/<userId>/<fileId>.<ext>`: the real image type, `pdf`, or a text
+file's own extension, via `storageExtension`. Existing objects keep their keys,
+because the rows reference them.
+
+**Metrics strip.** The previous strip was six bare icon-number pairs with only a
+native `title`. It is now three groups (time, tokens, cost) of compact chips:
+number in the foreground, unit muted, no full names, so three columns stay even.
+Each chip opens a tooltip with the full name, the value, and one plain sentence of
+meaning. It opens on hover, keyboard focus, or tap; a tap toggles from the state at
+press time, because Radix closes on pointer-down. Cost says whether it was
+measured or estimated. The cost-weighted units chip is `×N`, with an explanation.
+The strip is one tab stop, and arrow, Home and End keys move between chips.
+Screen readers hear "Name: value" plus the meaning sentence as the description.
+Groups are separated by space rather than rules, so a wrapped line never starts
+with a divider.
+
+- [x] Object names with extensions; verified by a real upload and a bucket
+      listing (`….png`, `….md`). Removing a file from the tray deleted both objects.
+- [x] Metrics strip: hover tooltips, keyboard (one stop per strip, arrows,
+      announced description), tap open/close/open, the ×4 chip, and wrapping at
+      300px by group. Typecheck, lint, production build and 104 contrast pairs green.
+
+## Composer tools and provider-rail picker — 2026-11-29
+
+Three requests: file/photo attachments (paid only), web search (everyone) plus
+thinking/reasoning effort (paid only) in the composer, and a T3-style model
+picker. The new-thread composer and the follow-up composer both get the same
+toolbar. Every tool is always visible. Free users see the paid tools locked: they
+stay focusable (`aria-disabled`, not `disabled`), carry a lock, and explain
+themselves with a link to `/plans`. **The server enforces every gate in
+`start-turn.server.ts` from the entitlement row**, the same as the tier gate. A
+disabled control is a UI state, not a permission.
+
+**Model picker.** Keep the current behaviour: multi-select up to three, tier
+blocking, the keyboard combobox, and saved lineups. Change the structure. A left
+rail lists Favorites, then one icon per provider namespace present in the arena
+catalog (existing `ModelAvatar` icons). The right list shows that provider's
+models. Search covers all providers. Each row shows the name, the tier as a price
+glyph, a favorite star, capability badges (images, files, reasoning) and a
+one-line description taken from the first sentence of OpenRouter's
+`description`. An info control shows context, both prices and the reference
+answer cost. For free users, an "Unlock paid models" banner shows the real Pro
+price from `PLANS` (not T3's $8) and an Upgrade link. Favorites are stored in
+the browser for each account, like lineups. On narrow screens the rail becomes a
+horizontal strip. The catalog gains `description`, `acceptsImages`,
+`acceptsFiles` and `reasons`, read from `architecture.input_modalities` and
+`supported_parameters`.
+
+**Web search (everyone).** A per-turn toggle uses OpenRouter's web search with
+the engine pinned to Exa. Exa costs a fixed amount per request (about $0.007
+today), while native search passes through each provider's own pricing. The
+fee is part of `usage.cost`, so the measured cost column stays honest. This
+**contradicts the "free answers read $0.0000" rule**. A searched answer on a
+free model shows its real search cost. The rule needs to become: "free models
+with no tools read $0.0000". Free users are capped (see Settled, below).
+
+**Thinking / reasoning effort (paid).** OpenRouter has one knob for both,
+`reasoning.effort`, so they become one control: Default (send nothing; the
+model's own behaviour) · Low · Medium · High. Models without the `reasoning`
+parameter ignore it, and the picker's reasoning badge shows which ones. Reasoning
+text is not displayed this pass. Only the answer streams, as it does today.
+
+**Attachments (paid).** Supported types: images (PNG, JPEG, WebP, GIF), PDF, and
+plain text or code. The limits are up to 5 files and 10 MB each. Images
+require every selected model to accept images. Otherwise the composer names the
+model that can't read them and blocks the send, because a comparison where one
+model can't see the input isn't fair. PDFs go as file parts, with OpenRouter's
+free `pdf-text` parser as the fallback. Text is inlined. A new `Attachment` table
+(turn, name, media type, size, storage key) is added. `Turn` gains `webSearch`
+and `reasoningEffort`. Follow-ups resend earlier attachments through
+`conversationFor`. Files are served through an owner-or-shared-thread checked
+route. Storage is Cloudflare R2 (see Settled, below).
+
+**Risk recorded, not solved.** High reasoning effort, attachments and search
+all make an answer cost more than the reference answer that `TIER_CEILING_USD`
+and `worstCaseFor` price against. The allowances stay as they are. The measured
+cost column and `reconcile:usage` will show any drift.
+
+**Settled 2026-11-29.**
+
+- Free users get 3 searched **prompts** per day, on their own daily counter
+  (`UsagePeriod.webSearches`, DAILY scope). This was revised from "answers" at
+  the user's request. One prompt counts once, whatever the number of models,
+  and the count is reserved when the turn starts. At about $0.007 per Exa search
+  across three models, the worst case per free user is about $0.063 a day
+  (around $2 a month). Paid plans have no separate search counter, because the
+  search fee is in measured cost and cost weighting charges for it.
+- Attachments go to Cloudflare R2. The browser uploads straight to the bucket
+  through a short-lived signed PUT URL, which avoids Vercel's 4.5 MB request
+  limit. The bucket stays private and the app serves each file through an access
+  check. This needs four required environment variables (`R2_ACCOUNT_ID`,
+  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`) and a CORS rule on the
+  bucket that allows PUT from the app's origin.
+
+**Pricing response to the cost risk (chosen by the user 2026-11-29: cost-weighted answers, prices unchanged).**
+Prices and headline allowances stay as they are, and answers become
+cost-weighted:
+
+- An answer costs one unit of its tier while its measured cost (tokens plus the
+  search fee, which is already in `usage.cost`) stays at or below the tier
+  ceiling.
+- Above the ceiling it costs `ceil(cost / ceiling)` units. These are settled in
+  `settleCharge`, which already receives `costUsd`.
+- Every unit then costs at most the tier ceiling, so `worstCaseFor` stays true
+  by construction. The margins stay at about 54% (Pro), 52% (Pro+) and 51%
+  (Max).
+- Guardrails:
+    - Each answer gets an output-token cap, so no single answer can exceed a
+      bounded number of units.
+    - A final heavy answer may push a counter past its limit by at most that one
+      answer. The counter then blocks.
+    - The composer warns before sending that High effort, files and search can use
+      more than one answer.
+    - Each answer's metrics show how many units it used.
+
+Rejected alternatives:
+
+- Cutting allowances across the board by about 4×. That is roughly what a heavy
+  answer (High effort plus a PDF) costs compared with the reference answer. It
+  would punish the majority who never touch the new tools, and cost per answer
+  would still be unbounded.
+- Raising prices. $20 is the category anchor (ChatGPT Plus, Claude Pro, Gemini
+  and Perplexity are all at $20), and a higher price still leaves cost unbounded.
+
+The industry precedents are GitHub Copilot's premium-request multipliers, the
+move of Cursor and Claude to usage-based limits, and T3 Chat's per-model credit
+weights.
+
+Build order, each step verified (typecheck, lint, build, real browser):
+
+- [x] Picker redesign plus catalog capability fields. Desktop browser pass done
+      (paid account): rail, grouping, search, keyboard (search → list → rail),
+      tooltips, details panel, and favorites persistence. The free-plan banner,
+      light theme and mobile strip are checked in the final pass.
+- [x] Composer toolbar (shared `ComposerToolButton`, locked tools that explain
+      themselves in a popover linking to `/plans`) on both composers.
+- [x] Web search through the `web` plugin pinned to Exa with `max_results: 5`. It
+      is used instead of the newer `openrouter:web_search` server tool because the
+      plugin works for any model, while the server tool needs models that call tools.
+      OpenRouter now documents the plugin as deprecated, so revisit when it is
+      removed. Live check: `usage.cost` includes the search fee. A Gemini 3.1
+      Flash Lite answer reported $0.008087, which is $0.001087 of tokens at list
+      price plus exactly $0.007. `WEB_SEARCH_FEE_USD` is therefore only added
+      when cost has to be derived.
+- [x] Free daily search cap: `reserveWebSearch` runs once per turn and is
+      reserved last. It throws so the transaction rolls back if the day is spent.
+- [x] Reasoning effort as one control (Model default, Low, Medium, High). It is
+      sent only to models whose catalog row lists `reasoning`, and the menu says how
+      many in the lineup it reaches.
+- [x] Cost-weighted answers: `unitsFor` and `maxOutputTokensFor` in `plans.ts`,
+      extra units settled in `settleCharge`, and `chargedUnits` stored on the row,
+      streamed, and shown as "N answers" in the metrics row when above 1.
+- [x] Attachments: `attachment-rules.ts` (shared limits), `r2.server.ts`
+      (`aws4fetch`, signed PUT/HEAD/GET/DELETE), unclaimed `Attachment` rows claimed
+      by the turn, upload sizes confirmed with HEAD before the transaction, files
+      turned into image/file/text parts per turn, and the free `pdf-text` parser
+      for models without native file input. `/api/attachments/$id` is owner-only,
+      or open through a live share slug; text is served as inert `text/plain`.
+      Composer tray with progress, drag and drop, and paste. The image check runs in
+      the browser and on the server. Transcript and shared-thread thumbnails.
+- [x] Migration `20261129120000_composer_tools` written (additive only).
+- [x] Typecheck, lint, production build, and contrast check (104 pairs) green.
+- [x] Migration applied to Neon with `pnpm db:deploy` (user approved).
+- [x] R2 bucket, token, CORS and env vars set up by the user. Signed PUT
+      uploads succeed from localhost.
+- [x] Live pass on a paid account. One prompt to Gemini 3.1 Flash Lite with
+      search, Low effort, a PNG and a .md file: the image was read (blue), the text
+      was read (12 March), and search returned a current headline with a citation.
+      Cost was measured at $0.0081, charged as 4 Standard answers, with the units
+      shown in metrics. The rows store `webSearch`, `LOW`, 2 claimed files,
+      `chargedUnits` 4 and `costEstimated` false. A follow-up with no tools got
+      "Blue." because the image was resent from history: $0.0003, one answer.
+      File route: 200 for the owner, 404 anonymously or with a wrong slug.
+      Removing a file from the tray deletes its row. Picker keyboard, search,
+      favorites and empty favorites; composer and picker at 390px (icon-only
+      tools, horizontal provider strip); dark and light themes. The signed-out
+      composer was checked through SSR: effort and attach locked, "3 of 3 left
+      today".
+- [x] Fixed during the pass: `.composer-frame` was `overflow: hidden` while
+      its border light overflows it, so focusing a toolbar control scrolled the
+      composer inside its own frame. It is now `overflow: clip`. The keyboard hint
+      hides visually in composers narrower than 64rem but stays as the textarea's
+      description. Upload status reads "Finishing…" while the server confirms.
+      Sent files now show on the optimistic turn.
+- [ ] Not live-checked: the free-plan picker banner and locked-tool popovers in a
+      signed-in free account, a PDF, a shared thread with files, and the free
+      daily search cap reaching zero.
+
+Known gaps, recorded rather than hidden:
+
+- Dev server only: Nitro's dev middleware (`nitro/dist/_build/vite.dev.mjs`)
+  treats any request with `Sec-Fetch-Dest: image` as a static asset unless a
+  Nitro route matches it. It never reaches TanStack's catch-all, so transcript
+  thumbnails 404 under `pnpm dev`. The production server serves them
+  (confirmed against `.output/server` with the same header). Opening a file
+  (document destination) works in dev.
+
+- Unsent uploads (removed from the tray, or abandoned by leaving the page)
+  remain unclaimed rows and objects. Removing a file from the tray deletes both;
+  leaving the page does not. A cleanup job is not built.
+- Reasoning text is not displayed; only the answer streams.
+
 ## Billing summary spacing and status pills — 2026-11-22
 
 Group the plan heading and description with an 8px gap, removing the inherited

@@ -75,7 +75,7 @@ These are real rules with no honest lint rule behind them. A rule that approxima
 
 **Accessibility beyond the linter.** Real contrast, a visible focus ring on everything focusable, and full keyboard operation on every screen. The lint rules catch missing labels and dead handlers; they cannot tell you a focus ring is invisible against a coffee-brown background. Check it by eye, in both themes.
 
-**Cost shows the real per-call number.** A free answer reads `$0.0000`; a paid answer shows measured provider cost, or an explicitly recorded catalog estimate when usage omits it.
+**Cost shows the real per-call number.** A free model answering with no paid tool reads `$0.0000`; a paid answer, or any answer that searched the web, shows measured provider cost, or an explicitly recorded catalog estimate (including the search fee) when usage omits it.
 
 ## File and naming conventions
 
