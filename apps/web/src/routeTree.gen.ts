@@ -21,6 +21,7 @@ import { Route as ApiChatRouteImport } from "./routes/api.chat";
 import { Route as SettingsBillingRouteImport } from "./routes/settings.billing";
 import { Route as ShareSlugRouteImport } from "./routes/share.$slug";
 import { Route as ThreadThreadIdRouteImport } from "./routes/thread.$threadId";
+import { Route as ApiAttachmentsIdRouteImport } from "./routes/api.attachments.$id";
 import { Route as ApiAuthSplatRouteImport } from "./routes/api.auth.$";
 
 const IndexRoute = IndexRouteImport.update({
@@ -83,6 +84,11 @@ const ThreadThreadIdRoute = ThreadThreadIdRouteImport.update({
     path: "/thread/$threadId",
     getParentRoute: () => rootRouteImport,
 } as any);
+const ApiAttachmentsIdRoute = ApiAttachmentsIdRouteImport.update({
+    id: "/api/attachments/$id",
+    path: "/api/attachments/$id",
+    getParentRoute: () => rootRouteImport,
+} as any);
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
     id: "/api/auth/$",
     path: "/api/auth/$",
@@ -102,6 +108,7 @@ export interface FileRoutesByFullPath {
     "/settings/billing": typeof SettingsBillingRoute;
     "/share/$slug": typeof ShareSlugRoute;
     "/thread/$threadId": typeof ThreadThreadIdRoute;
+    "/api/attachments/$id": typeof ApiAttachmentsIdRoute;
     "/api/auth/$": typeof ApiAuthSplatRoute;
 }
 export interface FileRoutesByTo {
@@ -117,6 +124,7 @@ export interface FileRoutesByTo {
     "/settings/billing": typeof SettingsBillingRoute;
     "/share/$slug": typeof ShareSlugRoute;
     "/thread/$threadId": typeof ThreadThreadIdRoute;
+    "/api/attachments/$id": typeof ApiAttachmentsIdRoute;
     "/api/auth/$": typeof ApiAuthSplatRoute;
 }
 export interface FileRoutesById {
@@ -133,6 +141,7 @@ export interface FileRoutesById {
     "/settings/billing": typeof SettingsBillingRoute;
     "/share/$slug": typeof ShareSlugRoute;
     "/thread/$threadId": typeof ThreadThreadIdRoute;
+    "/api/attachments/$id": typeof ApiAttachmentsIdRoute;
     "/api/auth/$": typeof ApiAuthSplatRoute;
 }
 export interface FileRouteTypes {
@@ -150,6 +159,7 @@ export interface FileRouteTypes {
         | "/settings/billing"
         | "/share/$slug"
         | "/thread/$threadId"
+        | "/api/attachments/$id"
         | "/api/auth/$";
     fileRoutesByTo: FileRoutesByTo;
     to:
@@ -165,6 +175,7 @@ export interface FileRouteTypes {
         | "/settings/billing"
         | "/share/$slug"
         | "/thread/$threadId"
+        | "/api/attachments/$id"
         | "/api/auth/$";
     id:
         | "__root__"
@@ -180,6 +191,7 @@ export interface FileRouteTypes {
         | "/settings/billing"
         | "/share/$slug"
         | "/thread/$threadId"
+        | "/api/attachments/$id"
         | "/api/auth/$";
     fileRoutesById: FileRoutesById;
 }
@@ -196,6 +208,7 @@ export interface RootRouteChildren {
     SettingsBillingRoute: typeof SettingsBillingRoute;
     ShareSlugRoute: typeof ShareSlugRoute;
     ThreadThreadIdRoute: typeof ThreadThreadIdRoute;
+    ApiAttachmentsIdRoute: typeof ApiAttachmentsIdRoute;
     ApiAuthSplatRoute: typeof ApiAuthSplatRoute;
 }
 
@@ -285,6 +298,13 @@ declare module "@tanstack/react-router" {
             preLoaderRoute: typeof ThreadThreadIdRouteImport;
             parentRoute: typeof rootRouteImport;
         };
+        "/api/attachments/$id": {
+            id: "/api/attachments/$id";
+            path: "/api/attachments/$id";
+            fullPath: "/api/attachments/$id";
+            preLoaderRoute: typeof ApiAttachmentsIdRouteImport;
+            parentRoute: typeof rootRouteImport;
+        };
         "/api/auth/$": {
             id: "/api/auth/$";
             path: "/api/auth/$";
@@ -308,6 +328,7 @@ const rootRouteChildren: RootRouteChildren = {
     SettingsBillingRoute: SettingsBillingRoute,
     ShareSlugRoute: ShareSlugRoute,
     ThreadThreadIdRoute: ThreadThreadIdRoute,
+    ApiAttachmentsIdRoute: ApiAttachmentsIdRoute,
     ApiAuthSplatRoute: ApiAuthSplatRoute,
 };
 export const routeTree = rootRouteImport
