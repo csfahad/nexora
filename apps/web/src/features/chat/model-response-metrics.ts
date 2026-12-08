@@ -1,3 +1,6 @@
+import { unitsFor } from "@/infrastructure/plans";
+import type { ModelTier } from "@/generated/prisma/enums";
+
 export type ModelResponseMetrics = Readonly<{
     ttftMs: number | null;
     durationMs: number;
@@ -7,6 +10,7 @@ export type ModelResponseMetrics = Readonly<{
     tokensPerSecond: number | null;
     costUsd: number;
     costEstimated: boolean;
+    chargedUnits: number;
 }>;
 
 export type ModelPrices = Readonly<{ prompt: number; completion: number }>;
@@ -19,6 +23,9 @@ export type MetricsInput = Readonly<{
     completionTokens: number | null;
     reportedCostUsd: number | null;
     prices: ModelPrices | null;
+    tier: ModelTier;
+    /** Fees outside token pricing (web search), added only when cost has to be derived. */
+    feesUsd?: number;
 }>;
 
 const round = (value: number, places: number): number => {
@@ -45,6 +52,7 @@ const computeCost = (
     prices: ModelPrices | null,
     promptTokens: number | null,
     completionTokens: number | null,
+    feesUsd: number,
 ): Cost => {
     if (reportedCostUsd !== null && Number.isFinite(reportedCostUsd)) {
         return { costUsd: round(reportedCostUsd, COST_PLACES), costEstimated: false };
@@ -55,7 +63,9 @@ const computeCost = (
     }
 
     const derived =
-        prices.prompt * (promptTokens ?? 0) + prices.completion * (completionTokens ?? 0);
+        prices.prompt * (promptTokens ?? 0) +
+        prices.completion * (completionTokens ?? 0) +
+        feesUsd;
 
     return { costUsd: round(derived, COST_PLACES), costEstimated: true };
 };
@@ -70,6 +80,14 @@ export const computeMetrics = (input: MetricsInput): ModelResponseMetrics => {
             ? null
             : (promptTokens ?? 0) + (completionTokens ?? 0);
 
+    const cost = computeCost(
+        input.reportedCostUsd,
+        input.prices,
+        promptTokens,
+        completionTokens,
+        input.feesUsd ?? 0,
+    );
+
     return {
         ttftMs: firstTokenAt === null ? null : firstTokenAt - startedAt,
         durationMs,
@@ -77,11 +95,7 @@ export const computeMetrics = (input: MetricsInput): ModelResponseMetrics => {
         completionTokens,
         totalTokens,
         tokensPerSecond: computeTokensPerSecond(completionTokens, durationMs),
-        ...computeCost(
-            input.reportedCostUsd,
-            input.prices,
-            promptTokens,
-            completionTokens,
-        ),
+        ...cost,
+        chargedUnits: unitsFor(input.tier, cost.costUsd),
     };
 };
