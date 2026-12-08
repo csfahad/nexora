@@ -5,20 +5,32 @@ import { reportServerError, capturePromptSent } from "@/infrastructure/posthog";
 import { CATALOG_UNAVAILABLE, arenaCatalog } from "@/infrastructure/model-catalog";
 import { readSessionState } from "@/infrastructure/session.server";
 import { readEntitlement } from "@/infrastructure/entitlement.server";
-import { chargeFor, limitFor, reserveOne } from "@/infrastructure/allowance.server";
+import {
+    chargeFor,
+    limitFor,
+    reserveOne,
+    reserveWebSearch,
+} from "@/infrastructure/allowance.server";
 import { dailyWindow } from "@/infrastructure/billing-window";
-import { isPaidTier } from "@/infrastructure/plans";
+import { isPaidPlan, isPaidTier } from "@/infrastructure/plans";
+import { PAID_TOOL_REQUIRED, WEB_SEARCH_SPENT } from "@/infrastructure/turn-options";
+import { uploadsArrived } from "@/infrastructure/attachments.server";
 import { byModelName, latestAttempts } from "@/infrastructure/response-order";
 import { RESPONSE_FAILURE } from "@/infrastructure/response-failure";
 import type { ResponseFailure } from "@/infrastructure/response-failure";
 import {
+    ATTACHMENTS_GONE,
     THREAD_NOT_FOUND,
     TURN_ALLOWANCE_SPENT,
     TURN_MODELS_GONE,
     TURN_SAVE_FAILED,
+    imagesUnreadable,
 } from "./start-turn";
-import type { StartTurnInput, StartTurnResult } from "./start-turn";
+import type { StartTurnData, StartTurnResult } from "./start-turn";
 import { threadTitleFrom } from "./thread-title";
+
+class SearchSpentError extends Error {}
+class AttachmentsClaimedError extends Error {}
 
 type PlannedModel = Readonly<{
     modelId: string;
@@ -48,7 +60,7 @@ const planModels = (
 
 export const runStartTurn = async (
     request: Request,
-    input: StartTurnInput,
+    input: StartTurnData,
 ): Promise<StartTurnResult> => {
     const session = await readSessionState(request.headers);
 
@@ -61,6 +73,26 @@ export const runStartTurn = async (
     const now = new Date();
 
     const entitlement = await readEntitlement(userId, now);
+    const paid = isPaidPlan(entitlement.plan);
+    const attachmentIds = [...new Set(input.attachmentIds)];
+
+    if (!paid && (input.reasoningEffort !== null || attachmentIds.length > 0)) {
+        return { status: "error", message: PAID_TOOL_REQUIRED };
+    }
+
+    if (attachmentIds.length > 0) {
+        const uploads = await database().attachment.findMany({
+            where: { id: { in: attachmentIds }, userId, turnId: null },
+            select: { storageKey: true, sizeBytes: true, mediaType: true },
+        });
+        const arrived =
+            uploads.length === attachmentIds.length &&
+            (await uploadsArrived(uploads).catch((error: unknown) => {
+                reportServerError("[chat] could not confirm uploads:", error);
+                return false;
+            }));
+        if (!arrived) return { status: "error", message: ATTACHMENTS_GONE };
+    }
 
     const verdict = await screenPrompt(request, {
         userId,
@@ -123,6 +155,36 @@ export const runStartTurn = async (
                     return { status: "error", message: TURN_MODELS_GONE };
                 }
 
+                const files =
+                    attachmentIds.length === 0
+                        ? []
+                        : await tx.attachment.findMany({
+                              where: { id: { in: attachmentIds }, userId, turnId: null },
+                              select: { id: true, mediaType: true },
+                          });
+
+                if (files.length !== attachmentIds.length) {
+                    return { status: "error", message: ATTACHMENTS_GONE };
+                }
+
+                if (files.some((file) => file.mediaType.startsWith("image/"))) {
+                    const blind = planned.filter(
+                        (model) =>
+                            model.available &&
+                            catalog.find((listed) => listed.id === model.modelId)
+                                ?.acceptsImages !== true,
+                    );
+
+                    if (blind.length > 0) {
+                        return {
+                            status: "error",
+                            message: imagesUnreadable(
+                                blind.map((model) => model.modelName),
+                            ),
+                        };
+                    }
+                }
+
                 const reserved = await Promise.all(
                     planned.map(async (model): Promise<PlannedModel> => {
                         if (!model.available) return model;
@@ -177,6 +239,14 @@ export const runStartTurn = async (
                     };
                 }
 
+                // Reserved last, so a turn that fails above never spends a free search.
+                if (input.webSearch && !paid) {
+                    const searched = await reserveWebSearch(tx, { userId, now });
+                    if (!searched) {
+                        throw new SearchSpentError();
+                    }
+                }
+
                 const saved = thread
                     ? await tx.thread.update({
                           where: { id: thread.id },
@@ -189,9 +259,25 @@ export const runStartTurn = async (
                       });
 
                 const turn = await tx.turn.create({
-                    data: { threadId: saved.id, prompt: input.prompt },
+                    data: {
+                        threadId: saved.id,
+                        prompt: input.prompt,
+                        webSearch: input.webSearch,
+                        reasoningEffort: input.reasoningEffort,
+                    },
                     select: { id: true },
                 });
+
+                if (attachmentIds.length > 0) {
+                    const claimed = await tx.attachment.updateMany({
+                        where: { id: { in: attachmentIds }, userId, turnId: null },
+                        data: { turnId: turn.id },
+                    });
+                    // A concurrent send claimed one first; roll this turn back whole.
+                    if (claimed.count !== attachmentIds.length) {
+                        throw new AttachmentsClaimedError();
+                    }
+                }
 
                 const rows = await tx.modelResponse.createManyAndReturn({
                     data: reserved.map((model) => ({
@@ -236,11 +322,21 @@ export const runStartTurn = async (
                 available: result.responses.filter((response) => response.available)
                     .length,
                 followUp: input.threadId !== undefined,
+                webSearch: input.webSearch,
+                reasoningEffort: input.reasoningEffort,
+                attachments: attachmentIds.length,
             });
         }
 
         return result;
     } catch (error) {
+        // Thrown so the transaction rolls back the answers it had already reserved.
+        if (error instanceof SearchSpentError) {
+            return { status: "error", message: WEB_SEARCH_SPENT };
+        }
+        if (error instanceof AttachmentsClaimedError) {
+            return { status: "error", message: ATTACHMENTS_GONE };
+        }
         reportServerError("[chat] could not write a turn:", error);
         return { status: "error", message: TURN_SAVE_FAILED };
     }
