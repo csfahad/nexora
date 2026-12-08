@@ -1,6 +1,8 @@
 import { streamText } from "ai";
 import type { ModelMessage } from "ai";
 import { ResponseStatus } from "@/generated/prisma/enums";
+import type { ModelTier, ReasoningEffort } from "@/generated/prisma/enums";
+import { WEB_SEARCH_FEE_USD } from "@/infrastructure/plans";
 import { database } from "@/infrastructure/database";
 import { openRouterClient } from "@/infrastructure/openrouter";
 import {
@@ -75,6 +77,7 @@ const recordOutcome = async (
                     tokensPerSecond: outcome.metrics.tokensPerSecond,
                     costUsd: outcome.metrics.costUsd,
                     costEstimated: outcome.metrics.costEstimated,
+                    chargedUnits: outcome.metrics.chargedUnits,
                 },
             });
 
@@ -85,6 +88,7 @@ const recordOutcome = async (
                 charge: input.charge,
                 refund: earnsRefund(outcome.failure ?? null),
                 costUsd: outcome.metrics.costUsd,
+                units: outcome.metrics.chargedUnits,
             });
         });
     } catch (error) {
@@ -102,7 +106,39 @@ export type StreamModelResponseInput = Readonly<{
     turnId: string;
     prices: ModelPrices | null;
     charge: Charge | null;
+    tier: ModelTier;
+    webSearch: boolean;
+    reasoningEffort: ReasoningEffort | null;
+    maxOutputTokens: number;
+    parsePdfAsText: boolean;
 }>;
+
+const WEB_PLUGIN = { id: "web", engine: "exa", max_results: 5 } as const;
+
+const PDF_TEXT_PLUGIN = { id: "file-parser", pdf: { engine: "pdf-text" } } as const;
+
+const modelFor = (input: StreamModelResponseInput) => {
+    const plugins = [
+        ...(input.webSearch ? [WEB_PLUGIN] : []),
+        ...(input.parsePdfAsText ? [PDF_TEXT_PLUGIN] : []),
+    ];
+
+    return openRouterClient()(input.modelId, {
+        ...(plugins.length > 0 ? { plugins } : {}),
+        ...(input.reasoningEffort === null
+            ? {}
+            : {
+                  reasoning: {
+                      effort:
+                          input.reasoningEffort === "LOW"
+                              ? "low"
+                              : input.reasoningEffort === "MEDIUM"
+                                ? "medium"
+                                : "high",
+                  },
+              }),
+    });
+};
 
 const reportFinished = async (
     stream: StreamModelResponseInput,
@@ -182,12 +218,15 @@ export const streamModelResponse = (input: StreamModelResponseInput): Response =
                     completionTokens,
                     reportedCostUsd,
                     prices: input.prices,
+                    tier: input.tier,
+                    feesUsd: input.webSearch ? WEB_SEARCH_FEE_USD : 0,
                 });
 
             try {
                 const result = streamText({
-                    model: openRouterClient()(input.modelId),
+                    model: modelFor(input),
                     messages: [...input.messages],
+                    maxOutputTokens: input.maxOutputTokens,
                     abortSignal: input.signal,
                 });
 
