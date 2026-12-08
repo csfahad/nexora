@@ -3,7 +3,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useArenaStream } from "./arena-stream";
 import { TURN_SAVE_FAILED, TURN_SIGNED_OUT, startTurn } from "./start-turn";
 import type { StartTurnInput } from "./start-turn";
-import type { ThreadView } from "./get-thread";
+import type { ThreadAttachment, ThreadView } from "./get-thread";
 import { useChatState } from "./optimistic-turns";
 import { restoreSubmittedDraft } from "@/infrastructure/composer-draft";
 
@@ -12,6 +12,7 @@ export const useStartTurn = (): Readonly<{
         input: StartTurnInput,
         thread: ThreadView,
         models?: readonly Readonly<{ modelId: string; modelName: string }>[],
+        attachments?: readonly ThreadAttachment[],
     ) => Promise<string | null>;
     notice: string | null;
 }> => {
@@ -25,6 +26,7 @@ export const useStartTurn = (): Readonly<{
             input: StartTurnInput,
             thread: ThreadView,
             selectedModels?: readonly Readonly<{ modelId: string; modelName: string }>[],
+            attachments: readonly ThreadAttachment[] = [],
         ): Promise<string | null> => {
             const models =
                 selectedModels ??
@@ -34,7 +36,11 @@ export const useStartTurn = (): Readonly<{
                         thread.turns[0]?.responses.find((row) => row.modelId === modelId)
                             ?.modelName ?? modelId,
                 }));
-            const ticket = chat.begin(thread, input.prompt, models);
+            const ticket = chat.begin(thread, input.prompt, models, {
+                webSearch: input.webSearch ?? false,
+                reasoningEffort: input.reasoningEffort ?? null,
+                attachments,
+            });
             if (ticket === null) return null;
             setNotice(null);
 
