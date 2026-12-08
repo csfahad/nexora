@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-
+import type { ReasoningEffort } from "@/generated/prisma/enums";
 import type { ModelResponseMetrics } from "./model-response-metrics";
 
 export const getThreadInputSchema = z.object({
@@ -20,11 +20,27 @@ export type ThreadResponse = Readonly<{
     pending?: boolean;
 }>;
 
+export type ThreadAttachment = Readonly<{
+    id: string;
+    name: string;
+    mediaType: string;
+    sizeBytes: number;
+}>;
+
 export type ThreadTurn = Readonly<{
     id: string;
     prompt: string;
+    webSearch?: boolean;
+    reasoningEffort?: ReasoningEffort | null;
+    attachments?: readonly ThreadAttachment[];
     responses: readonly ThreadResponse[];
     vote: Readonly<{ winnerResponseId: string }> | null;
+}>;
+
+export type ModelCapabilities = Readonly<{
+    reasons: boolean;
+    acceptsImages: boolean;
+    acceptsFiles: boolean;
 }>;
 
 export type ThreadView = Readonly<{
@@ -32,6 +48,7 @@ export type ThreadView = Readonly<{
     title: string;
     modelIds: readonly string[];
     turns: readonly ThreadTurn[];
+    capabilities?: Readonly<Record<string, ModelCapabilities>>;
 }>;
 
 export type GetThreadResult =
